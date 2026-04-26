@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chat Premium — Funcional</title>
+    <style>
+        :root { --primary: #00a884; --bg-light: #f0f2f5; --white: #ffffff; --sent: #d9fdd3; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+        body, html { height: 100%; width: 100%; background: #00a884; display: flex; justify-content: center; align-items: center; }
+
+        /* TELA DE LOGIN */
+        #auth-container { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #00a884; display: flex; justify-content: center; align-items: center; z-index: 2000; }
+        .auth-card { background: white; padding: 40px; border-radius: 24px; width: 90%; max-width: 400px; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+        .auth-card input { width: 100%; padding: 15px; margin-bottom: 12px; border: 2px solid #eee; border-radius: 12px; outline: none; font-size: 16px; }
+        .btn { width: 100%; padding: 14px; border: none; border-radius: 12px; cursor: pointer; font-size: 16px; font-weight: bold; transition: 0.3s; }
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-google { background: white; border: 2px solid #eee; color: #555; display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 15px; }
+
+        /* CHAT APP */
+        #chat-app { display: none; width: 100vw; height: 100vh; background: var(--bg-light); flex-direction: column; }
+        #header { background: #ededed; padding: 15px 25px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd; }
+        #messages { flex: 1; padding: 20px; overflow-y: auto; background-color: #e5ddd5; display: flex; flex-direction: column; gap: 10px; }
+        .message { max-width: 70%; padding: 10px 15px; border-radius: 12px; font-size: 15px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); line-height: 1.4; }
+        .sent { align-self: flex-end; background: var(--sent); border-top-right-radius: 2px; }
+        .received { align-self: flex-start; background: white; border-top-left-radius: 2px; }
+        .user-label { font-size: 11px; font-weight: bold; color: var(--primary); display: block; margin-bottom: 3px; }
+        #input-area { padding: 15px; background: #f0f0f0; display: flex; gap: 10px; }
+        #msg-input { flex: 1; border: none; padding: 15px; border-radius: 30px; outline: none; }
+        #send-btn { background: var(--primary); color: white; border: none; width: 50px; height: 50px; border-radius: 50%; cursor: pointer; font-size: 20px; }
+    </style>
+</head>
+<body>
+
+<div id="auth-container">
+    <div class="auth-card">
+        <h2>Entrar no Chat</h2>
+        <input type="email" id="email" placeholder="E-mail">
+        <input type="password" id="password" placeholder="Senha">
+        <div style="display: flex; gap: 10px;">
+            <button class="btn btn-primary" id="btn-login">Entrar</button>
+            <button class="btn" id="btn-signup" style="background:#f0f0f0;">Cadastrar</button>
+        </div>
+        <button class="btn btn-google" id="btn-google">
+            <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="20"> Google
+        </button>
+        <p id="auth-error" style="color: red; font-size: 13px; margin-top: 15px; display: none;"></p>
+    </div>
+</div>
+
+<div id="chat-app">
+    <div id="header">
+        <span id="user-display" style="font-weight: bold;">Carregando...</span>
+        <button id="btn-logout" style="background:#ff4757; color:white; border:none; padding:8px 12px; border-radius:8px; cursor:pointer;">Sair</button>
+    </div>
+    <div id="messages"></div>
+    <div id="input-area">
+        <input type="text" id="msg-input" placeholder="Digite uma mensagem...">
+        <button id="send-btn">➤</button>
+    </div>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getAuth, signInWithPopup, GoogleAuthProvider, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+    import { getFirestore, collection, addDoc, query, orderBy, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyDdiLWt_tSYoQYpxRRhSNmnoL2O0JtdqFk",
+        authDomain: "maikel-15cf0.firebaseapp.com",
+        projectId: "maikel-15cf0",
+        storageBucket: "maikel-15cf0.firebasestorage.app",
+        messagingSenderId: "593645683501",
+        appId: "1:593645683501:web:3614dd1db27e4353b6c9a4"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const provider = new GoogleAuthProvider();
+
+    // Referências
+    const errorMsg = document.getElementById('auth-error');
+    const messagesDiv = document.getElementById('messages');
+
+    // --- FUNÇÕES DE AUXÍLIO ---
+    const showError = (msg) => { 
+        errorMsg.innerText = msg; 
+        errorMsg.style.display = 'block'; 
+    };
+
+    // --- CADASTRO ---
+    document.getElementById('btn-signup').onclick = () => {
+        const email = document.getElementById('email').value;
+        const pass = document.getElementById('password').value;
+        createUserWithEmailAndPassword(auth, email, pass).catch(e => showError("Erro ao criar conta: " + e.message));
+    };
+
+    // --- LOGIN ---
+    document.getElementById('btn-login').onclick = () => {
+        const email = document.getElementById('email').value;
+        const pass = document.getElementById('password').value;
+        signInWithEmailAndPassword(auth, email, pass).catch(e => showError("E-mail ou senha incorretos."));
+    };
+
+    // --- GOOGLE ---
+    document.getElementById('btn-google').onclick = () => {
+        signInWithPopup(auth, provider).catch(e => showError("Erro Google: Verifique se está usando um servidor (http)."));
+    };
+
+    // --- SAIR ---
+    document.getElementById('btn-logout').onclick = () => signOut(auth);
+
+    // --- MONITOR DE USUÁRIO ---
+    onAuthStateChanged(auth, (user) => {
+        if (user) {
+            document.getElementById('auth-container').style.display = 'none';
+            document.getElementById('chat-app').style.display = 'flex';
+            document.getElementById('user-display').innerText = user.displayName || user.email;
+            escutarMensagens();
+        } else {
+            document.getElementById('auth-container').style.display = 'flex';
+            document.getElementById('chat-app').style.display = 'none';
+        }
+    });
+
+    // --- CHAT EM TEMPO REAL ---
+    function escutarMensagens() {
+        const q = query(collection(db, "mensagens"), orderBy("timestamp", "asc"));
+        onSnapshot(q, (snapshot) => {
+            messagesDiv.innerHTML = "";
+            snapshot.forEach(doc => {
+                const data = doc.data();
+                const isMe = data.uid === auth.currentUser.uid;
+                messagesDiv.innerHTML += `
+                    <div class="message ${isMe ? 'sent' : 'received'}">
+                        <span class="user-label">${isMe ? 'Você' : (data.nome || 'Usuário')}</span>
+                        ${data.texto}
+                    </div>`;
+            });
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        });
+    }
+
+    async function enviar() {
+        const input = document.getElementById('msg-input');
+        if (input.value.trim() !== "" && auth.currentUser) {
+            const texto = input.value;
+            input.value = ""; // Limpa logo para dar fluidez
+            await addDoc(collection(db, "mensagens"), {
+                texto: texto,
+                nome: auth.currentUser.displayName || auth.currentUser.email,
+                uid: auth.currentUser.uid,
+                timestamp: serverTimestamp()
+            });
+        }
+    }
+
+    document.getElementById('send-btn').onclick = enviar;
+    document.getElementById('msg-input').onkeypress = (e) => { if(e.key === 'Enter') enviar(); };
+
+</script>
+</body>
+</html>
